@@ -36,14 +36,14 @@ typedef struct{
   enum relation relation;
   char relation_note[REL_NOTE_LEN];  //自定义关系标签
   
-  int pinned;     //1 = 置顶，0 = 普通排序
   unsigned tags;  //标记位，一个人可以有多个标签
 }contact_t;
 
 typedef struct{
-  contact_t *items;     //代表contact_t的序号地址
-  int        count;     //当下装了多少
-  int        capacity;  //最多能装多少
+  contact_t *items;         //代表contact_t的序号地址
+  int        count;         //当下装了多少
+  int        capacity;      //最多能装多少
+  int        pinned_count;  //前面 [0, pinned_count) 是置顶区
 }contact_list_t;
 
 /* 往通讯录末尾添加一个联系人。成功返回 0，失败返回 -1 */
@@ -51,7 +51,24 @@ typedef struct{
 int contact_add(contact_list_t *list, const contact_t *c);
 
 /* 按名字查找。找到返回下标（0 起），找不到返回 -1 */
-//功能：接受外部输入的name，去list查找是否有相同的
+//功能：外部输入的name，去list查找是否有相同的
 int contact_find(contact_list_t *list, const char *name);
+
+/* 往通讯录删除一个联系人。成功返回 1，失败返回 -1 */
+int contact_delete(contact_list_t *list, const char *name);
+
+
+/* 往通讯录修改一个联系人。成功返回 &list->items[i]，失败返回 NULL */
+//功能：外部输入的name，去list查找，返回对应卡片的地址供修改
+//注意：这个地址只在【下次加人/删人之前】有效。contact_add 可能触发扩容
+//      realloc 一搬家，老地址就悬空了，再改就是往已释放的内存里写
+contact_t *contact_get(contact_list_t *list, const char *name);
+
+
+//普通区排序函数,排序成功返回1、失败返回-1
+int contact_sort_common(contact_list_t *list);
+
+//置顶：划定一个置顶区，取消置顶放回普通区，失败返回-1，什么都没有做返回2
+int contact_pinned(contact_list_t *list, const char *name,int pinned);
 
 #endif
