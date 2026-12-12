@@ -3,7 +3,7 @@
 C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具」的验收项目，
 目的是把这一阶段学过的东西串成一个能跑的程序。
 
-> **状态：进行中。** 增删改查 + 置顶 + 普通区排序已可用；还剩存文件、Makefile、
+> **状态：进行中。** 增删改查 + 置顶 + 普通区排序已可用；还剩存文件、
 > `#ifdef DEBUG`、gdb 段错误排查四件。
 
 ---
@@ -38,7 +38,7 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 ├── contact.c     对内存中通讯录的所有操作
 ├── main.c        菜单循环、输入输出
 ├── storage.c     读写文件（未开始）
-├── Makefile      未开始
+├── Makefile      已写
 └── README.md
 ```
 
@@ -46,11 +46,11 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 
 ## 编译与运行
 
-`Makefile` 还没写，暂时直接调 gcc：
+`Makefile` 已写，可直接多文件编译
 
 ```bash
-gcc -I. -Wall -Wextra -o app main.c contact.c
-./app
+make
+make clean
 ```
 
 内存检查：
@@ -73,7 +73,7 @@ valgrind --leak-check=full ./app
 - [x] `main.c`：菜单、输入输出、EOF 与非法输入处理
 - [ ] `storage.c`：保存 / 加载
 - [ ] 自定义标签
-- [ ] `Makefile`
+- [x] `Makefile`
 - [ ] `#ifdef DEBUG`
 - [ ] 用 gdb 定位一个故意造出来的段错误
 
