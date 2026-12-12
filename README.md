@@ -3,7 +3,8 @@
 C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具」的验收项目，
 目的是把这一阶段学过的东西串成一个能跑的程序。
 
-> **状态：进行中。** 目前只有 `contact_add` 可用，其余功能在开发中。
+> **状态：进行中。** 增删改查 + 置顶 + 普通区排序已可用；还剩存文件、Makefile、
+> `#ifdef DEBUG`、gdb 段错误排查四件。
 
 ---
 
@@ -35,8 +36,8 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 .
 ├── contact.h     数据结构与函数声明（唯一的"公共契约"）
 ├── contact.c     对内存中通讯录的所有操作
+├── main.c        菜单循环、输入输出
 ├── storage.c     读写文件（未开始）
-├── main.c        菜单循环（未开始）
 ├── Makefile      未开始
 └── README.md
 ```
@@ -45,13 +46,18 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 
 ## 编译与运行
 
-当前阶段只有 `contact.c`，只能单独编译检查：
+`Makefile` 还没写，暂时直接调 gcc：
 
 ```bash
-gcc -I. -Wall -Wextra -pedantic -c contact.c -o contact.o
+gcc -I. -Wall -Wextra -o app main.c contact.c
+./app
 ```
 
-完整程序需要 `Makefile` 就位后才能 `make`（未开始）。
+内存检查：
+
+```bash
+valgrind --leak-check=full ./app
+```
 
 ---
 
@@ -59,11 +65,14 @@ gcc -I. -Wall -Wextra -pedantic -c contact.c -o contact.o
 
 - [x] `contact.h`：宏、枚举、`contact_t`、`contact_list_t`、函数声明
 - [x] `contact_add`：动态数组 + 满则翻倍扩容
-- [ ] `contact_find`：按名字查找
-- [ ] 增删改的其余部分
-- [ ] 置顶 + 多级排序（`qsort`）
+- [x] `contact_find`：按名字查找，返回下标
+- [x] `contact_delete`：`memmove` 左移删除，维护置顶区边界
+- [x] `contact_get`：返回指针供调用者改字段
+- [x] `contact_pinned`：置顶 / 取消置顶（分区数组）
+- [x] `contact_sort_common`：`qsort` + `cmp_name`，只排普通区
+- [x] `main.c`：菜单、输入输出、EOF 与非法输入处理
 - [ ] `storage.c`：保存 / 加载
-- [ ] `main.c`：菜单
+- [ ] 自定义标签
 - [ ] `Makefile`
 - [ ] `#ifdef DEBUG`
 - [ ] 用 gdb 定位一个故意造出来的段错误
@@ -133,6 +142,28 @@ if (c.tags & TAG_VIP) ...  /* 是不是 VIP */
 ```
 
 一个 `unsigned` 装 32 个开关，不用 32 个 `int`。
+
+### 置顶为什么用「分区数组」，不用排序字段
+
+最直接的想法是给每个人一个 `pinned` 标记，排序时优先。但那样 `qsort`
+每次重排都要照顾这个字段，而且「取消置顶」没有明确的位置可回。
+
+改成**把数组切成两段**：
+
+```
+items[0 .. pinned_count-1]     置顶区
+items[pinned_count .. count-1] 普通区
+```
+
+只有一条边界 `pinned_count`：
+
+- 置顶：把目标卡片挪到置顶区里，`pinned_count++`
+- 取消置顶：挪回普通区，`pinned_count--`
+- 排序：**只排普通区**（`qsort(&items[pinned_count], count - pinned_count, ...)`）
+
+置顶区不参与排序，所以物理位置就是权威——不需要额外的比较逻辑。
+
+**代价**：置顶 / 取消置顶是 O(n) 的挪动。通讯录几十个人，无所谓。
 
 ---
 
@@ -204,6 +235,181 @@ list->items = q;           /* error: 'q' undeclared */
 
 而且 `list->items = q;` 本来就该在 `if` 里面——没扩容的时候，
 `items` 一动都不该动。
+
+### 5. 指针跨过一次 `realloc` 就作废了
+
+`contact_get` 返回的指针，如果中间调用了 `contact_add`，就可能悬空：
+
+```c
+contact_t *p = contact_get(&list, "李四");
+contact_add(&list, &newc);      /* 可能触发 realloc */
+p->age = 35;                    /* ← 可能已经写到已释放的内存里 */
+```
+
+因为 `realloc` 有两条路，选哪条由内存分配器决定：
+
+```
+后面正好有空地  →  原地长大，返回同一个地址
+后面装不下      →  找块新地，整块拷过去，老地址 free 掉
+```
+
+**实测**：4 → 8 时地址没变；4 → 100000 时换了地址。
+同一份代码，换个环境、换个运行顺序，结果就不同。
+
+valgrind 原文：
+
+```
+Invalid write of size 4
+   Address 0x4aa01dc is 412 bytes inside a block of size 928 free'd
+```
+
+**「先存值、再写回」救不回来**：存的是值，指针里那个数字本身没变。
+
+```c
+contact_t tmp = *p;   /* 值确实保住了 */
+*p = tmp;             /* 但 p 还是老地址 → 往已释放的块里写了 232 字节 */
+```
+
+**唯一补救是重新查一次**：`p = contact_get(&list, "李四");`
+
+**规矩：拿到指针就立刻用完，中间不夹任何增删。**
+
+### 6. 删除元素用 `memmove`，不用 `memcpy`
+
+C 里没有「删除」，只有覆盖。删第 `i` 个 = 把 `i` 后面的一路往前挪一格：
+
+```c
+memmove(&list->items[i], &list->items[i+1],
+        (list->count - i - 1) * sizeof(contact_t));
+list->count--;
+```
+
+**为什么是 `memmove` 不是 `memcpy`**：两者地址范围重叠时，`memcpy` 从前往后
+搬，会把还没搬走的数据先盖掉。
+
+```
+原始       0123456789ABC
+memmove →  0012345678ABC   ✓
+memcpy  →  0012345677ABC   ✗ '8' 被吃掉
+```
+
+**最坑的地方**：往另一个方向挪（`dest < src`）时 `memcpy` 碰巧是对的。
+同一份代码换个方向就坏，测一次过了不代表没问题。
+
+`gcc -Wall -Wextra -O2` 会给 `-Wrestrict` 警告指出重叠。
+
+**第三个参数是字节数，不是元素个数**——和 `realloc` 同一个坑。
+
+### 7. `pinned` 字段和 `pinned_count` 是两份说法，必须删一份
+
+一开始 `contact_t` 里有 `int pinned`，`contact_list_t` 里有 `int pinned_count`。
+**它们表达的是同一件事**：「这个人置顶了吗」=「他的下标 < `pinned_count` 吗」。
+
+存两份的结果是**不同步**：
+
+```
+两次置顶后   pinned_count=2 : [0]王五 [1]李四 [2]张三 [3]赵六
+删掉王五后   pinned_count=2 : [0]李四 [1]张三 [2]赵六
+                            ↑ 还是 2，但置顶区只剩一个人
+```
+
+张三没置顶，却卡在置顶区里，**普通区排序永远排不到他**。
+
+**修法**：删掉 `pinned` 字段，只留 `pinned_count` 一条边界；
+`contact_delete` 里补一句——删掉的人如果在置顶区，边界减 1。
+
+```c
+if (i < list->pinned_count) {
+    list->pinned_count--;
+}
+```
+
+**只有「删」需要维护这条边界**：增人放末尾、改只改字段、查只读，都不动它。
+
+### 8. `while (getchar() != '\n');` 在输入结束时死循环
+
+`read_int` 里清空输入行的写法：
+
+```c
+while (getchar() != '\n');
+```
+
+**输入结束（EOF）时 `getchar()` 返回 `-1`，而 `-1` 永远不等于 `'\n'`，死循环。**
+
+实测：
+
+```
+printf '' | ./app        →  卡死，3 秒打印菜单 620 万次
+```
+
+**删掉它更糟**：非法输入（`abc`）会一直留在缓冲区里，`scanf` 每轮都读到同一份
+垃圾，同样死循环——只是从「静默卡死」变成「疯狂刷屏」。
+
+**正确写法是改条件，不是删语句**：
+
+```c
+static void clear_line(void)
+{
+    int ch;
+    while ((ch = getchar()) != '\n' && ch != EOF)
+        ;
+}
+```
+
+用 `int ch` 不用 `char ch`：`EOF` 是 `-1`，无符号的 `char` 存不下它。
+
+`read_int` 里两处、标签输入一处，共三处同一个问题——抽成一个函数共用。
+
+### 9. 改了函数的返回值，所有调用方都得跟着改
+
+`read_int` 的失败返回值从 `0` 改成 `-1`，但 main 里没改：
+
+```c
+if (!read_int(&choice)) continue;
+```
+
+```
+成功返回  1  →  !1    = 0  →  不 continue  ✓
+失败返回 -1  →  !(-1) = 0  →  也不 continue  ✗
+```
+
+**`-1` 在 C 里是「真」。** 失败时不 continue，直接往下用未初始化的 `choice`。
+
+把 `int choice;` 改成 `int choice = 99;` 一测就露馅——它拿 99 进了 `switch`。
+原来能退出，是因为栈上那块内存恰好残留着 `0`。
+
+**修法**：`read_int` 用三态返回值，main 分别处理。
+
+```c
+/* 1=成功  0=输入非法（重来）  -1=输入结束（退出） */
+static int read_int(int *out)
+{
+    int r = scanf("%d", out);
+    clear_line();
+    if (r == 1) return 1;
+    return (r == EOF) ? -1 : 0;
+}
+```
+
+`scanf` 自己的返回值就区分了两种失败：`0` 是读到东西但不是整数，
+`EOF` 是输入结束。
+
+**同一个坑还有个变种**：`contact_pinned` 的两个「什么都没做」分支，
+一个返回 1 一个返回 2，main 用 `> 0` 一刀切，于是「取消一个从没置顶的人」
+会显示「已取消置顶」。**接口分了档，调用方就必须按档判断。**
+
+### 10. 中文排序是 UTF-8 字节序，不是拼音序
+
+`strcmp` 比的是字节。UTF-8 下一个汉字 3 字节，字节值就是 Unicode 码点，
+而码点按部首笔画排，不按拼音。
+
+```
+期望（拼音）：阿 张 赵 周
+实际（字节）：周 张 赵 阿
+```
+
+`strcmp` 没做错，是「按拼音排序」这件事它根本不会。
+要拼音序得另存一个排序键（拼音或首字母）字段。
 
 ---
 
