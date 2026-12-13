@@ -126,16 +126,27 @@ int main(void)
             break;
         }
 
-        case 7:                                /* 排序普通区 */
+        case 7:{                                /* 排序普通区 */
             if (contact_sort_common(&list) > 0)
                 printf("普通区已按首字母排序\n");
             else
                 printf("排序失败\n");
             break;
+        }
 
-        case 8:
+        case 8:{
             print_all(&list);
             break;
+        }
+            
+        case 9:{
+            int ret = contact_save(&list, "contact.txt");
+            if(ret==1)
+                printf("通讯录已保存到contact.txt\n");
+            else
+                printf("保存失败！请检查磁盘空间或文件权限！\n");
+            break;
+        }
 
         default:
             printf("无效选项\n");

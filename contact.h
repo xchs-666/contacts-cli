@@ -72,5 +72,7 @@ int contact_sort_common(contact_list_t *list);
 int contact_pinned(contact_list_t *list, const char *name,int pinned);
 
 
+//保存
+int contact_save(contact_list_t *list, const char *path);
 
 #endif

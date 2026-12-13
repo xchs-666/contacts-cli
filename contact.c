@@ -110,3 +110,31 @@ int contact_pinned(contact_list_t *list, const char *name,int pinned){
     }
     return 1;
 }
+
+
+//保存：
+int contact_save(contact_list_t *list, const char *path){
+      /* 1. 打开文件，拿到 FILE *fp */
+      FILE *fp = fopen(path,"w");
+      
+      /* 2. fp 是 NULL 就返回失败 —— fopen 失败时就是 NULL */
+      if(fp==NULL){
+          perror("文档创建失败");
+          return -1;
+      }
+
+      /* 3. 第一行写：一共置顶了几个人 */
+      fprintf(fp, "%d\n", list->pinned_count);
+
+      /* 4. 从 0 循环到 count-1，每个人写一行 */
+      for (int i=0;i < list->count;i++){
+          const contact_t *c = &list->items[i];
+          fprintf(fp, "%s|%s|%s|%s|%d|%d|%d|%s|%u\n",c->name,c->phone,c->address,c->email,c->age,(int)c->sex,(int)c->relation,c->relation_note,c->tags);
+      }
+
+      /* 5. 关闭文件 */
+      fclose(fp);
+
+      /* 6. 返回成功 */
+      return 1;
+}
