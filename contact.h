@@ -71,4 +71,6 @@ int contact_sort_common(contact_list_t *list);
 //置顶：划定一个置顶区，取消置顶放回普通区，失败返回-1，什么都没有做返回2
 int contact_pinned(contact_list_t *list, const char *name,int pinned);
 
+
+
 #endif

@@ -3,6 +3,7 @@
 *.obj
 *.a
 *.so
+contact
 
 # 可执行文件统一编到 build/，整个目录忽略
 build/

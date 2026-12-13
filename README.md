@@ -3,8 +3,8 @@
 C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具」的验收项目，
 目的是把这一阶段学过的东西串成一个能跑的程序。
 
-> **状态：进行中。** 增删改查 + 置顶 + 普通区排序已可用；还剩存文件、
-> `#ifdef DEBUG`、gdb 段错误排查四件。
+> **状态：进行中。** 增删改查 + 置顶 + 普通区排序已可用，界面已拆到 `menu.c`，
+> `Makefile` 多文件编译可用；还剩存文件、自定义标签、`#ifdef DEBUG`、gdb 段错误排查。
 
 ---
 
@@ -12,7 +12,7 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 
 | 要练的 | 落在哪 |
 |---|---|
-| 多文件编译 | `main.c` / `contact.c` / `contact.h` / `storage.c` |
+| 多文件编译 | `main.c` / `contact.c` / `menu.c` / `storage.c` |
 | Makefile | 自己的 `Makefile`（`make` / `make clean`） |
 | 结构体 / 枚举 / 位操作 | `contact_t` / `enum sex` / `enum relation` / `tags` |
 | 函数指针 | `qsort` + 自己写的 comparator |
@@ -34,11 +34,13 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 
 ```
 .
-├── contact.h     数据结构与函数声明（唯一的"公共契约"）
+├── contact.h     数据结构 + 数据层函数声明（公共契约）
 ├── contact.c     对内存中通讯录的所有操作
-├── main.c        菜单循环、输入输出
+├── menu.h        界面层函数声明
+├── menu.c        菜单、输入、打印
+├── main.c        只剩 main()：菜单循环 + 分发
 ├── storage.c     读写文件（未开始）
-├── Makefile      已写
+├── Makefile      多文件编译
 └── README.md
 ```
 
@@ -46,17 +48,18 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 
 ## 编译与运行
 
-`Makefile` 已写，可直接多文件编译
-
 ```bash
-make
-make clean
+make          # 编译出 ./contact
+make clean    # 删掉全部 .o 和可执行文件
 ```
+
+`make` 只重编改动过的文件——改 `contact.h` 会连带重编所有依赖它的 `.o`，
+所以依赖必须写全。
 
 内存检查：
 
 ```bash
-valgrind --leak-check=full ./app
+valgrind --leak-check=full ./contact
 ```
 
 ---
@@ -70,7 +73,8 @@ valgrind --leak-check=full ./app
 - [x] `contact_get`：返回指针供调用者改字段
 - [x] `contact_pinned`：置顶 / 取消置顶（分区数组）
 - [x] `contact_sort_common`：`qsort` + `cmp_name`，只排普通区
-- [x] `main.c`：菜单、输入输出、EOF 与非法输入处理
+- [x] `menu.c`：菜单、输入、打印（原先全在 `main.c` 里）
+- [x] `main.c` 瘦身：280 行 → 只剩 `main()`
 - [ ] `storage.c`：保存 / 加载
 - [ ] 自定义标签
 - [x] `Makefile`
@@ -164,6 +168,31 @@ items[pinned_count .. count-1] 普通区
 置顶区不参与排序，所以物理位置就是权威——不需要额外的比较逻辑。
 
 **代价**：置顶 / 取消置顶是 O(n) 的挪动。通讯录几十个人，无所谓。
+
+### 为什么把菜单拆到 `menu.c`
+
+`main.c` 一开始有 280 行，里面混了三层东西：
+
+| 层 | 干什么 | 现在在哪 |
+|---|---|---|
+| 控制 | 决定下一步调谁 | `main.c` |
+| 表现 | 跟屏幕打交道 | `menu.c` |
+| 数据 | 只动内存 | `contact.c` |
+
+判据只有一条：**这个函数知不知道「屏幕」存在？**
+
+- 调了 `printf` / `scanf` → 表现层
+- 只碰 `contact_t` / `contact_list_t` → 数据层
+- 只是在两者之间转发 → 控制层
+
+拆开的好处是改动不会外溢：改显示格式碰不到数据层，改数据结构也碰不到界面。
+
+`static` 在这里的取舍也清楚了：界面函数全关在 `main.c` 里当 `static`，
+别的文件根本没法复用它。拆成 `menu.c` + `menu.h` 之后，声明和实现对上了，
+头文件也分成两份：`contact.h` 只谈数据，`menu.h` 只谈界面。
+
+**还没拆干净的**：`main.c` 里剩下的「字段截断」和「改名后重排」仍是数据规则，
+等 `storage.c` 出现第二个调用方时再收。
 
 ---
 
@@ -410,6 +439,54 @@ static int read_int(int *out)
 
 `strcmp` 没做错，是「按拼音排序」这件事它根本不会。
 要拼音序得另存一个排序键（拼音或首字母）字段。
+
+### 11. 链接期 `undefined reference`：目标名写错 + 链接命令漏了 `.o`
+
+拆分 `menu.c` 之后，编译过了、链接挂了：
+
+```
+cc                -c  menu.c  -o menu.o
+gcc -Wall -Wextra main.o contact.o -o contact
+ld.bfd: main.c:(.text+0x32): undefined reference to `show_menu'
+```
+
+**先认这是哪一类错**：
+
+- 打头的是 `ld.bfd` —— **链接器**
+- `main.c:(.text+0x32)` 是**代码区偏移量**，不是行号
+- 关键词是 `undefined reference`，不是 `error:`
+
+> 编译期 = 语法和声明对不对；链接期 = 找不找得到实现。
+
+**然后看 make 打出来的命令，有两处不对**：
+
+1. `cc` 不是 `gcc`，而且没有 `-Wall -Wextra`。自己写的每条命令都带这俩，
+   这条没有 → **它不是我写的规则，是 make 的内置隐式规则顶上的**。
+   原因是规则名敲成了 `menu,o`（逗号），make 找不到 `menu.o` 的规则就自己糊了一条。
+2. 链接命令里只有 `main.o contact.o` —— `menu.o` 编出来了，却没交给链接器。
+
+报错缺的 7 个函数（`show_menu` / `read_int` / `read_line` / `input_contact` /
+`print_contact` / `print_all` / `read_int_optional`）**正好就是 `menu.c` 里那几个**，
+对账一对就通了。
+
+**教训：工具没按你写的规则跑（`cc` 替了 `gcc`），先回头对目标名，一个字符一个字符对。**
+
+### 12. 依赖写错 → 陈旧的目标文件（stale `.o`）
+
+`menu.o` 那行依赖写成了 `contact.c`：
+
+```makefile
+menu.o: contact.c menu.c menu.h     # ← 应该是 contact.h
+```
+
+`menu.c` 里 `#include` 的是 `contact.h`，它真正依赖的是头文件。
+
+现在的后果不报错，但埋着雷：哪天改了 `contact.h` 里的 `contact_t`，
+`main.o`、`contact.o` 会重编，**`menu.o` 不会**。三个 `.o` 对同一个结构体的
+布局理解不一致，跑起来就是字段错位、越界读写。编译零警告，valgrind 也抓不到，
+只有 `make clean` 重编才会「莫名其妙自己好了」。
+
+**教训：依赖里列的不是「相关的文件」，而是「变了就必须重编的文件」。**
 
 ---
 
