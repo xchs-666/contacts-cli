@@ -4,8 +4,8 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 目的是把这一阶段学过的东西串成一个能跑的程序。
 
 > **状态：进行中。** 增删改查 + 置顶 + 普通区排序已可用，界面已拆到 `menu.c`，
-> `Makefile` 多文件编译可用，**保存到文件已可用**；还剩从文件加载、自定义标签、
-> `#ifdef DEBUG`、gdb 段错误排查。
+> `Makefile` 多文件编译可用，**保存到文件 + 启动时从文件加载已可用**；
+> 还剩自定义标签、`#ifdef DEBUG`、gdb 段错误排查。
 
 ---
 
@@ -13,7 +13,7 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 
 | 要练的 | 落在哪 |
 |---|---|
-| 多文件编译 | `main.c` / `contact.c` / `menu.c` / `storage.c` |
+| 多文件编译 | `main.c` / `contact.c` / `menu.c` |
 | Makefile | 自己的 `Makefile`（`make` / `make clean`） |
 | 结构体 / 枚举 / 位操作 | `contact_t` / `enum sex` / `enum relation` / `tags` |
 | 函数指针 | `qsort` + 自己写的 comparator |
@@ -36,7 +36,7 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 ```
 .
 ├── contact.h     数据结构 + 数据层函数声明（公共契约）
-├── contact.c     对内存中通讯录的所有操作 + 保存到文件
+├── contact.c     对内存中通讯录的所有操作 + 保存/加载文件
 ├── menu.h        界面层函数声明
 ├── menu.c        菜单、输入、打印
 ├── main.c        只剩 main()：菜单循环 + 分发
@@ -76,7 +76,7 @@ valgrind --leak-check=full ./contact
 - [x] `menu.c`：菜单、输入、打印（原先全在 `main.c` 里）
 - [x] `main.c` 瘦身：280 行 → 只剩 `main()`
 - [x] `contact_save`：通讯录写到 `contact.txt`（菜单项 9）
-- [ ] 从文件加载：下次启动时读回来
+- [x] `contact_load`：启动时从 `contact.txt` 读回来（`fgets` + `strtok`）
 - [ ] 自定义标签
 - [x] `Makefile`
 - [ ] `#ifdef DEBUG`
@@ -219,7 +219,18 @@ items[pinned_count .. count-1] 普通区
 数组顺序已经保住了「置顶区的排在前面」，但**边界在哪**只有 `pinned_count` 知道。
 不存这个数，读回来所有人都是普通区。
 
-**已知限制**：字段里如果出现 `|`，会把一行切错。目前没处理。
+**加载是怎么还原的**
+
+`fopen(path, "r")` → `fgets` 读第一行，`atoi` 当 `pinned_count` →
+循环 `fgets` 每行，`strtok(buf, "|")` 切 9 段 → 字符串字段 `strncpy`（长度 - 1）+
+手动封 `'\0'`，数字字段 `atoi` → `contact_add` 追加回 `list`。
+文件里的顺序原样保留，加载时**不排序**。
+
+**已知限制**：
+
+- 字段里如果出现 `|`，会把一行切错。目前没处理。
+- 字段为空时（`...|同事||3`），`strtok` 会把连续的 `|` 合并成一个，
+  空字段被吞掉 → 只切出 8 段，后面全部前移一格，不报错。目前也没处理。
 
 ---
 
@@ -514,6 +525,61 @@ menu.o: contact.c menu.c menu.h     # ← 应该是 contact.h
 只有 `make clean` 重编才会「莫名其妙自己好了」。
 
 **教训：依赖里列的不是「相关的文件」，而是「变了就必须重编的文件」。**
+
+### 13. `strtok` 会把空字段吞掉
+
+一行 `张三|138|北京||28|0|3|同事|9` 有 9 个字段，其中第 4 个是空的。
+`strtok` 会把连续的 `|` 当成**一个**分隔符，空的那段不产生 token：
+
+```
+切出来只有 8 段：张三 / 138 / 北京 / 28 / 0 / 3 / 同事 / 9
+第 9 次 strtok(NULL, "|") 返回 NULL
+```
+
+不报错，但后面全部前移一格：`email` 拿到 `"28"`、`sex` 拿到 `"3"`
+（枚举只有 0/1，已经是非法值）。目前没处理，记在文件格式的已知限制里。
+
+### 14. `strncpy` 被硬套到了 `int` / 枚举 / `unsigned` 字段上
+
+写成了：
+
+```c
+strncpy(tmp.age = atoi(f5), f5, sizeof tmp.age - 1);
+```
+
+报错：
+
+```
+error: passing argument 1 of 'strncpy' makes pointer from integer without a cast
+note:  expected 'char * restrict' but argument is of type 'int'
+```
+
+`tmp.age = atoi(f5)` 是个赋值表达式，结果类型是 `int`；
+`strncpy` 第 1 个参数要的是 `char *`（字符缓冲区地址）。
+
+数字字段直接赋值就行，**既不用 `strncpy` 也不用封口**：
+
+```c
+tmp.age      = atoi(f5);
+tmp.sex      = (enum sex)atoi(f6);
+tmp.relation = (enum relation)atoi(f7);
+tmp.tags     = (unsigned)atoi(f9);
+```
+
+顺带记住 `strncpy` 的契约：`src` 长度 >= `n` 时**一个 `'\0'` 都不补**，
+所以字符串字段要写 `sizeof x - 1` 再手动 `x[sizeof x - 1] = '\0'`。
+
+### 15. `fopen` 改成 `"a"` 追加 → 每保存一次文件里就多一份
+
+把 `contact_save` 的 `"w"` 改成 `"a"`，理由是「追加不会覆盖原数据」。
+实测：3 个人的 `contact.txt` 连按两次保存，文件变成 **9 行**——
+同样的 3 个人原样写了 3 遍。下次启动 `contact_load` 全读进来，人全重复。
+
+`"w"` 是**整个通讯录全量重写**：内存里的 `list` 已经有全部数据，
+不需要保留旧文件内容，旧文件就该被整个替换。
+
+真怕「写到一半崩了旧文件也没了」，正确做法是**写临时文件再 `rename` 替换**
+（`rename` 是原子操作），不是 `"a"`。当前项目用 `"w"` 就够。
 
 ---
 
