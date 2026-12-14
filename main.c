@@ -7,7 +7,10 @@
 int main(void)
 {
     contact_list_t list = {0};
+    contact_load(&list, "contact.txt");
+    
     int choice;
+    
 
     while (1) {
         show_menu();

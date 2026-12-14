@@ -75,4 +75,7 @@ int contact_pinned(contact_list_t *list, const char *name,int pinned);
 //保存
 int contact_save(contact_list_t *list, const char *path);
 
+//加载
+int contact_load(contact_list_t *list, const char *path);
+
 #endif

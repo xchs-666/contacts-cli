@@ -138,3 +138,59 @@ int contact_save(contact_list_t *list, const char *path){
       /* 6. 返回成功 */
       return 1;
 }
+
+//加载
+int contact_load(contact_list_t *list, const char *path){
+    char buf[256];
+    
+    FILE *fp = fopen(path, "r");
+    
+    if(fp==NULL) return -1;
+    
+    if (fgets(buf, sizeof buf, fp) == NULL) {   /* 连第一行都没有 */
+        fclose(fp);
+        return -1;
+    }
+    list->pinned_count = atoi(buf);             /* 第一行：置顶人数 */
+    
+    while(fgets(buf, sizeof buf, fp) != NULL){
+        char *f1 = strtok(buf , "|");
+        char *f2 = strtok(NULL, "|");
+        char *f3 = strtok(NULL, "|");
+        char *f4 = strtok(NULL, "|");
+        char *f5 = strtok(NULL, "|");
+        char *f6 = strtok(NULL, "|");
+        char *f7 = strtok(NULL, "|");
+        char *f8 = strtok(NULL, "|");
+        char *f9 = strtok(NULL, "|");
+        
+        contact_t tmp;
+        
+        strncpy(tmp.name, f1, sizeof tmp.name - 1);   /* 只拷 size-1 个 */
+        strncpy(tmp.phone, f2, sizeof tmp.phone - 1);
+        strncpy(tmp.address, f3, sizeof tmp.address - 1);
+        strncpy(tmp.email, f4, sizeof tmp.email - 1);
+        strncpy(tmp.relation_note, f8, sizeof tmp.relation_note - 1);
+        
+        /* 5 个字符串：封口 + strncpy*/
+        tmp.name[sizeof tmp.name - 1] = '\0';         /* 手动封口 */
+        tmp.phone[sizeof tmp.phone - 1] = '\0';
+        tmp.address[sizeof tmp.address - 1] = '\0';
+        tmp.email[sizeof tmp.email - 1] = '\0';
+        tmp.relation_note[sizeof tmp.relation_note - 1] = '\0';
+        
+        tmp.age      = atoi(f5);
+        tmp.sex      = (enum sex)atoi(f6);
+        tmp.relation = (enum relation)atoi(f7);
+        tmp.tags     = (unsigned)atoi(f9);
+
+        if (contact_add(list, &tmp) != 0) { fclose(fp); return -1; }
+    }
+
+    /* 关闭文件 */
+    fclose(fp);
+    
+    /* 返回成功 */
+    return 1;
+
+}
