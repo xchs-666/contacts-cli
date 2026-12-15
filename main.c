@@ -92,6 +92,24 @@ int main(void)
             int v;
             printf("新年龄（回车不改）: ");
             if (read_int_optional(&v)) p->age = v;
+            
+            
+            print_tags(p->tags);
+            printf("新标签输入（0/1 依次表示 VIP 家人 工作，用空格分隔，回车不改）: ");
+            read_line(buf, sizeof(buf));
+            
+            if (buf[0] != '\0'){    //确保回车不更改
+                int new_vip = 0, new_fam = 0, new_work = 0;
+                if (sscanf(buf, "%d %d %d", &new_vip, &new_fam, &new_work) == 3) {
+                    p->tags =0;
+                    if (new_vip)  p->tags |= TAG_VIP;
+                    if (new_fam)  p->tags |= TAG_FAMILY;
+                    if (new_work) p->tags |= TAG_WORK;
+                }else{
+                    printf("输入格式不对，标签未修改\n");
+                }
+            }
+
 
             printf("新姓名（回车不改）: ");
             read_line(buf, sizeof(buf));
@@ -100,6 +118,7 @@ int main(void)
                 p->name[sizeof(p->name) - 1] = '\0';
                 contact_sort_common(&list);    // 改了名字，普通区重排
             }
+            
 
             printf("修改完成\n");
             break;

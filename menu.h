@@ -28,8 +28,12 @@ void print_contact(const contact_t *c, int show_pinned);
 /* ---------- 打印全部（置顶区 + 普通区） ---------- */
 void print_all(contact_list_t *list);
 
+/* ---------- 打印原标签 ---------- */
+void print_tags(unsigned tags);
 
 /* ---------- 菜单 ---------- */
 void show_menu(void);
+
+
 
 #endif

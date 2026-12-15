@@ -103,6 +103,8 @@ void print_contact(const contact_t *c, int show_pinned)
     if (c->tags & TAG_VIP)    printf("VIP ");
     if (c->tags & TAG_FAMILY) printf("家人 ");
     if (c->tags & TAG_WORK)   printf("工作 ");
+    if (c->tags == 0)         printf("暂无标签");
+    
     if (c->address[0]) printf(" 地址:%s", c->address);
     if (c->email[0])   printf(" 邮箱:%s", c->email);
     printf("\n");
@@ -126,6 +128,15 @@ void print_all(contact_list_t *list)
     }
 }
 
+/* ---------- 打印原标签 ---------- */
+void print_tags(unsigned tags){
+    printf("当前标签:\n");
+    if (tags & TAG_VIP)    printf("VIP\n");
+    if (tags & TAG_FAMILY) printf("家人\n");
+    if (tags & TAG_WORK)   printf("工作\n");
+    if (tags == 0)         printf("暂无标签\n");
+}
+
 /* ---------- 菜单 ---------- */
 void show_menu(void)
 {
@@ -137,3 +148,5 @@ void show_menu(void)
            "9. 保存         0. 退出\n"
            "请选择: ");
 }
+
+
