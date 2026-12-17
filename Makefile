@@ -1,16 +1,24 @@
+CC = gcc
+CFLAGS = -Wall -Wextra -g
+
+DEBUG ?= 0
+ifeq ($(DEBUG),1)
+CFLAGS += -DDEBUG
+endif
+
 all:contact
 
 contact: main.o contact.o menu.o
-	gcc -Wall -Wextra main.o contact.o menu.o -o contact
+	$(CC) $(CFLAGS) -o $@ $^
 
 main.o: main.c contact.h menu.h
-	gcc -Wall -Wextra -c main.c -o main.o
+	$(CC) $(CFLAGS) -c $< -o $@
 	
 contact.o: contact.c contact.h
-	gcc -Wall -Wextra -c contact.c -o contact.o
+	$(CC) $(CFLAGS) -c $< -o $@
 
 menu.o: menu.c contact.h menu.h
-	gcc -Wall -Wextra -c menu.c -o menu.o
+	$(CC) $(CFLAGS) -c $< -o $@
 	
 clean:
 	rm -f *.o contact

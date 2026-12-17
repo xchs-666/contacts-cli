@@ -5,8 +5,9 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 
 > **状态：进行中。** 增删改查 + 置顶 + 普通区排序已可用，界面已拆到 `menu.c`，
 > `Makefile` 多文件编译可用，**保存到文件 + 启动时从文件加载已可用**，
-> **自定义标签已可在修改菜单里改**（回车不改）；
-> 还剩 `#ifdef DEBUG`、gdb 段错误排查。
+> **自定义标签已可在修改菜单里改**（回车不改），
+> **`make DEBUG=1` 可编调试版**；
+> 还剩 gdb 段错误排查。
 
 ---
 
@@ -50,9 +51,15 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 ## 编译与运行
 
 ```bash
-make          # 编译出 ./contact
-make clean    # 删掉全部 .o 和可执行文件
+make            # 发布版：编译出 ./contact（无调试输出）
+make DEBUG=1    # 调试版：编译时带 -DDEBUG，多打调试输出
+make clean      # 删掉全部 .o 和可执行文件
 ```
+
+`-g` 一直带着，给 gdb 生成调试信息。
+
+⚠️ **切换发布版/调试版前先 `make clean`**：make 只看 `.c` 和 `.o` 的修改时间，
+改了 `DEBUG` 变量它不知道，会提示 `'contact' is up to date` 而不重编。
 
 `make` 只重编改动过的文件——改 `contact.h` 会连带重编所有依赖它的 `.o`，
 所以依赖必须写全。
@@ -79,8 +86,8 @@ valgrind --leak-check=full ./contact
 - [x] `contact_save`：通讯录写到 `contact.txt`（菜单项 9）
 - [x] `contact_load`：启动时从 `contact.txt` 读回来（`fgets` + `strtok`）
 - [x] 自定义标签：添加时可设，修改菜单 `case 4` 可改（回车不改），空标签显示「暂无标签」
-- [x] `Makefile`
-- [ ] `#ifdef DEBUG`
+- [x] `Makefile`（含发布版 / 调试版两套开关：`make DEBUG=1`）
+- [x] `#ifdef DEBUG`：调试版多打扩容地址、容量、置顶人数，发布版全部编译掉
 - [ ] 用 gdb 定位一个故意造出来的段错误
 
 ---
@@ -626,6 +633,40 @@ if (buf[0] != '\0') {                       /* 空行 = 不改 */
 是无限递归，且 `p` 在 `menu.c` 里不存在；`main.c` 调用时写了 `print_tags(tags)`，
 编译报 `'tags' undeclared`。形参叫 `tags`，函数体里用 `tags` 判断三个位，
 调用处传 `p->tags` 即可。
+
+### 17. Makefile 加 `-DDEBUG` 两套版本时的三个坑
+
+**坑一：`-c` 放进了 `CFLAGS`，链接命令也带了 `-c`**
+
+```makefile
+CFLAGS = -Wall -Wextra -c -g
+contact: main.o contact.o menu.o
+	$(CC) $(CFLAGS) -o $@ $^     # ← 这条命令也拿到 -c
+```
+
+`-c` 是 `compile only`（只编译不链接）。链接命令带 `-c` 后，gcc 不链接，
+`main.o` 等被忽略，也不生成 `contact`：
+
+```
+gcc: warning: main.o: linker input file unused because linking not done
+```
+
+`-c` 只属于编译规则，不能放进 `CFLAGS` 给链接用。
+
+**坑二：宏名对不上**
+
+Makefile 写的是 `-DDEBUG_LOAD -DDEBUG_SAVE`，`contact.c` 里写的是
+`#ifdef DEBUG` —— 宏名必须完全一致，否则包住的代码仍然被预处理删掉。
+
+**坑三：`sizeof(list->capacity)` 不是容量**
+
+`sizeof(list->capacity)` 算的是 `int` 占几个字节，永远是 4；要打容量数值
+直接打 `list->capacity` 配 `%d`。之前 `%ls` 也是错的（`%ls` 是宽字符串格式），
+`size_t` 要用 `%zu`。
+
+**参数小抄**：`-c` = compile only（只编译不链接），`-o` = output（指定输出文件名，
+编译和链接都能用），`-g` = 生成 gdb 用的调试信息，`-D名字` = 命令行上定义一个宏。
+Makefile 写法不用背，记概念 + 会查 `man make` / GNU Make 手册即可。
 
 ---
 

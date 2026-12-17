@@ -26,8 +26,14 @@ int contact_add(contact_list_t *list, const contact_t *c){
   list->items[list->count]=*c;  //接收信息
   list->count++;
     
+  #ifdef DEBUG
+    printf("调试扩容地址：%p\n",(void *)list->items);
+    printf("调试扩容容量：%d\n",list->capacity);
+  #endif
+  
   return 0;
 }
+
 
 int contact_find(contact_list_t *list, const char *name){
     for(int i=0;i < list->count;i++){
@@ -152,6 +158,10 @@ int contact_load(contact_list_t *list, const char *path){
         return -1;
     }
     list->pinned_count = atoi(buf);             /* 第一行：置顶人数 */
+    
+    #ifdef DEBUG
+        printf("调试置顶人数：%d\n",list->pinned_count);
+    #endif
     
     while(fgets(buf, sizeof buf, fp) != NULL){
         char *f1 = strtok(buf , "|");
