@@ -157,6 +157,12 @@ int main(void)
         }
 
         case 8:{
+            
+            //故意制造段错误
+            #ifdef DEBUG_GDB
+            list.items=NULL;
+            #endif
+            
             print_all(&list);
             break;
         }

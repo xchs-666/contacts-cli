@@ -3,11 +3,11 @@
 C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具」的验收项目，
 目的是把这一阶段学过的东西串成一个能跑的程序。
 
-> **状态：进行中。** 增删改查 + 置顶 + 普通区排序已可用，界面已拆到 `menu.c`，
+> **状态：功能完成，待阶段 0 收尾。** 增删改查 + 置顶 + 普通区排序已可用，界面已拆到 `menu.c`，
 > `Makefile` 多文件编译可用，**保存到文件 + 启动时从文件加载已可用**，
 > **自定义标签已可在修改菜单里改**（回车不改），
-> **`make DEBUG=1` 可编调试版**；
-> 还剩 gdb 段错误排查。
+> **`make DEBUG=1` 可编调试版**，
+> **gdb 定位故意段错误已练完**（`make DEBUG_GDB=2` 可重现）。
 
 ---
 
@@ -51,10 +51,15 @@ C 语言写的命令行通讯录。这是「阶段 0：C 语言 + Linux 工具�
 ## 编译与运行
 
 ```bash
-make            # 发布版：编译出 ./contact（无调试输出）
-make DEBUG=1    # 调试版：编译时带 -DDEBUG，多打调试输出
-make clean      # 删掉全部 .o 和可执行文件
+make                # 发布版：编译出 ./contact（无调试输出）
+make DEBUG=1        # 调试版：编译时带 -DDEBUG，多打调试输出
+make DEBUG_GDB=2    # 打开故意埋的段错误（list.items=NULL），用来复习 gdb
+make clean          # 删掉全部 .o 和可执行文件
 ```
+
+`DEBUG_GDB` 是单独于 `DEBUG` 的调试开关：练 gdb 时只复现段错误，
+不想把 `DEBUG` 的扩容地址、置顶人数那些打印一起带出来。
+平时 `make` / `make DEBUG=1` 都不会把那段代码编进去。
 
 `-g` 一直带着，给 gdb 生成调试信息。
 
@@ -88,7 +93,7 @@ valgrind --leak-check=full ./contact
 - [x] 自定义标签：添加时可设，修改菜单 `case 4` 可改（回车不改），空标签显示「暂无标签」
 - [x] `Makefile`（含发布版 / 调试版两套开关：`make DEBUG=1`）
 - [x] `#ifdef DEBUG`：调试版多打扩容地址、容量、置顶人数，发布版全部编译掉
-- [ ] 用 gdb 定位一个故意造出来的段错误
+- [x] 用 gdb 定位一个故意造出来的段错误（`make DEBUG_GDB=2` 可重现）
 
 ---
 
@@ -668,8 +673,61 @@ Makefile 写的是 `-DDEBUG_LOAD -DDEBUG_SAVE`，`contact.c` 里写的是
 编译和链接都能用），`-g` = 生成 gdb 用的调试信息，`-D名字` = 命令行上定义一个宏。
 Makefile 写法不用背，记概念 + 会查 `man make` / GNU Make 手册即可。
 
+### 18. gdb 定位故意造的段错误 + `-D` 与 `-g` 的两个坑
+
+**埋雷与复现**
+
+`main.c` 的 `case 8` 里有一块用 `#ifdef DEBUG_GDB` 包住的临时代码
+`list.items = NULL;`（故意把动态数组指针置空）。平时 `make` / `make DEBUG=1`
+都不会编进去；`make clean && make DEBUG_GDB=2` 才打开，用来复习 gdb。
+
+为什么另开 `DEBUG_GDB` 不共用 `DEBUG`：`DEBUG=1` 会多打扩容地址、容量、
+置顶人数等调试输出，练 gdb 时只想要段错误，不想被别的输出干扰。
+两个 `#ifdef` 各管各的代码块。
+
+**定位过程（四步法：bt → frame → print → 往上一帧）**
+
+```
+(gdb) run                  → 选 8
+Program received signal SIGSEGV, Segmentation fault.
+0x00005555555571d5 in print_contact (c=0x0, show_pinned=1) at menu.c:98
+98    (c->relation <= REL_OTHER) ? rel_name[c->relation] : "?");
+
+(gdb) bt
+#0  0x00005555555571d5 in print_contact (c=0x0, show_pinned=1) at menu.c:98
+#1  0x000055555555742c in print_all (list=0x7fffffffd960) at menu.c:122
+#2  0x0000555555555b72 in main () at main.c:166
+```
+
+- `#0` 案发现场：`c=0x0`，崩在 `menu.c:98`
+- `frame 1` → `print list->items` = `(contact_t *) 0x0`，`count=3`、`pinned_count=1`
+  都正常 → 坏的是指针；`&list->items[0]` = `0x0 + 0` = `0x0`，正好等于 `c=0x0`
+- `frame 2` → `print list.items` = `0x0` → 源头是 `main.c:163` 的 `list.items=NULL;`
+
+**坑一：`CFLAGS += -DEBUG_GDB` 少写/错位了 `D`**
+
+```
+-DEBUG_GDB  →  gcc 拆成 -D + EBUG_GDB，定义了叫 EBUG_GDB 的宏，不报错
+-DDEBUG_GDB →  -D + DEBUG_GDB，才是想要的
+```
+
+`-D` 是 define 选项，宏名紧跟其后连写。写成 `-DEBUG_GDB` 时 gcc 默默定义了
+`EBUG_GDB`，代码里 `#ifdef DEBUG_GDB` 匹配不上 → `list.items=NULL;` 被预处理删掉
+→ 选 8 不崩，看起来像"调试没写对"。
+
+**坑二：`warning: Source file is more recent than executable.`**
+
+编完 `contact` 后又改了 `main.c`，gdb 的行号表来自旧可执行文件，
+而 `list` 读的是新源码，两边可能错位。看到这句就退出、重新 `make clean && make` 再进 gdb。
+
+**`-g` 和 `-D` 不是一回事**：`-g` 让 gcc 生成调试信息（函数名、行号、变量名），
+gdb 靠它；`-D名字` 是在命令行定义一个宏，与 gdb 无关。
+
 ---
 
 ## 参考
 
 - 学习笔记：`notes/18-内存管理.md` 第四、十一节
+- 宏与命令行 `-D`：`notes/17-宏与预处理器.md` 第五节
+- Makefile 变量版：`notes/02-多文件编译与Makefile.md` 第八节
+- gdb：`notes/03-gdb调试.md`、`notes/gdb指令速查.md`

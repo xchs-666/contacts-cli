@@ -6,6 +6,11 @@ ifeq ($(DEBUG),1)
 CFLAGS += -DDEBUG
 endif
 
+DEBUG_GDB ?= 0
+ifeq ($(DEBUG_GDB),2)
+CFLAGS += -DDEBUG_GDB
+endif
+
 all:contact
 
 contact: main.o contact.o menu.o
